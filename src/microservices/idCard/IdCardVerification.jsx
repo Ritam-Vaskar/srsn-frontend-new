@@ -8,6 +8,7 @@ import {
 import logo from './logo.png';
 import SummaryApi from '../../common';
 import { toast } from '../../components/Core/Toast.jsx';
+import { normaliseImageUrl } from './imageUrl';
 import './IdCardVerification.css';
 
 export default function IdCardVerification() {
@@ -24,8 +25,10 @@ export default function IdCardVerification() {
   const [error, setError] = useState(null);
   const [copied, setCopied] = useState(false);
   const [verifiedAt, setVerifiedAt] = useState(null);
+  const [photoError, setPhotoError] = useState(false);
 
   useEffect(() => {
+    setPhotoError(false);
     if (!currentId) {
       setStudent(null);
       setError(null);
@@ -194,12 +197,12 @@ export default function IdCardVerification() {
             {/* Main Student Profile Box */}
             <div className="idv-student-hero">
               <div className="idv-photo-frame">
-                {student.photo ? (
+                {student.photo && !photoError ? (
                   <img
-                    src={student.photo}
+                    src={normaliseImageUrl(student.photo)}
                     alt={student.name}
                     className="idv-student-photo"
-                    crossOrigin="anonymous"
+                    onError={() => setPhotoError(true)}
                   />
                 ) : (
                   <div className="idv-photo-placeholder">

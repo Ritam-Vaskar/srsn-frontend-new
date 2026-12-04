@@ -803,10 +803,13 @@
 .idv-search-btn, .idv-btn-primary { background: #d56d2e; border-color: #d56d2e; box-shadow: 0 4px 12px rgba(213, 109, 46, .22); }.idv-search-btn:hover, .idv-btn-primary:hover { background: #bd5b22; }
 .idv-certificate-card, .idv-loading-state, .idv-error-card, .idv-welcome-card { background: #fff; border-color: #dfe6e0; box-shadow: 0 15px 35px rgba(25, 59, 51, .08); backdrop-filter: none; }
 .idv-student-hero, .idv-cert-footer, .idv-detail-card { background: #f5f7f3; border-color: #dfe6e0; }
-.idv-student-name, .idv-detail-value, .idv-auth-title, .idv-stamp-domain { color: #16252a; }.idv-detail-label, .idv-auth-sub, .idv-stamp-time { color: #68777a; }
+.idv-student-name, .idv-detail-value, .idv-auth-title, .idv-stamp-domain, .idv-pill-val { color: #16252a; }.idv-detail-label, .idv-auth-sub, .idv-stamp-time, .idv-pill-lbl { color: #68777a; }
+.idv-quick-pill { background: #fff; border-color: #dfe6e0; }
+.idv-quick-pill.highlight { background: #fff3e9; border-color: #f2c5a5; }
+.idv-quick-pill.highlight .idv-pill-val { color: #d56d2e; }
 .idv-btn-secondary { color: #32514b; background: #e5eee8; border-color: #c9ddd1; }.idv-btn-secondary:hover { background: #d8e9de; }.idv-btn-outline { color: #d56d2e; border-color: #e9b38e; }.idv-btn-outline:hover { background: #fff3e9; }
 .idv-footer { background: #fff; border-top-color: #dfe6e0; }.idv-footer-content p, .idv-disclaimer { color: #68777a !important; }
-.idv-verified-pill { color: #d56d2e; background: #fff3e9; border-color: #f2c5a5; box-shadow: none; }.idv-verified-pill svg, .idv-status-live, .idv-stamp-badge { color: #d56d2e; }.idv-status-live { background: #fff3e9; border-color: #f2c5a5; }.idv-pill-session { color: #d56d2e; background: #fff3e9; border-color: #f2c5a5; }.idv-pill.highlight { color: #d56d2e; background: #fff3e9; border-color: #f2c5a5; }.idv-detail-icon { color: #d56d2e; background: #fff3e9; }.idv-detail-value.bold { color: #d56d2e; }.idv-seal-badge { color: #d56d2e; background: #fff3e9; border-color: #f2c5a5; }
+.idv-verified-pill { color: #d56d2e; background: #fff3e9; border-color: #f2c5a5; box-shadow: none; }.idv-verified-pill svg, .idv-status-live, .idv-stamp-badge { color: #d56d2e; }.idv-status-live { background: #fff3e9; border-color: #f2c5a5; }.idv-pill-session { color: #d56d2e; background: #fff3e9; border-color: #f2c5a5; }.idv-detail-icon { color: #d56d2e; background: #fff3e9; }.idv-detail-value.bold { color: #d56d2e; }.idv-seal-badge { color: #d56d2e; background: #fff3e9; border-color: #f2c5a5; }
 
 /* ─── Responsive Adjustments ─────────────────────────────────── */
 @media (max-width: 680px) {
