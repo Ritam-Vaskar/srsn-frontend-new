@@ -466,6 +466,15 @@
 	background: #d56d2e;
 }
 
+.button.danger {
+	color: #a34b42;
+	background: #f8e9e6;
+}
+
+.button.danger:hover:not(:disabled) {
+	background: #f2dad5;
+}
+
 .workspace-tabs {
 	display: flex;
 	gap: 24px;
