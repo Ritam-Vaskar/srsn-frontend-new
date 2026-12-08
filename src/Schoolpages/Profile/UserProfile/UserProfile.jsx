@@ -164,6 +164,9 @@ const UserProfile = ({ user }) => {
             <div className={styles.studentDetails} onClick={() => handleLeftBarOptionClick("ResultPortal")}>Result Portal</div>
             <div className={styles.resultPortal} onClick={() => handleLeftBarOptionClick("StudentDetails")}>Student Details</div>
             <div className={styles.adminPortal} onClick={() => handleLeftBarOptionClick("AdminPortal")}>Admin Portal</div>
+            <Link to="/idcard" className={styles.adminPortal}>
+              ID Card Generation
+            </Link>
             <Link
               to="/school/alumni/chat"
               className={styles.adminPortal}

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import Teachers from './Teachers/Teachers';
 import Students from './Students/Students';
 import Applications from './Applications/Applications';
@@ -9,6 +10,7 @@ import BlogUpload from './Blog/Blog';
 import styles from './styles/AdminProfile.module.scss';
 
 const AdminPortal = () => {
+    const navigate = useNavigate();
     const [activeSection, setActiveSection] = useState('Teachers');
 
     const renderSection = () => {
@@ -43,6 +45,7 @@ const AdminPortal = () => {
                 <button onClick={() => setActiveSection('Alumni')} className={activeSection === 'Alumni' ? styles.active : ''}>Alumni</button>
                 <button onClick={() => setActiveSection('Notice')} className={activeSection === 'Notice' ? styles.active : ''}>Notice</button>
                 <button onClick={() => setActiveSection('Blog')} className={activeSection === 'Blog' ? styles.active : ''}>Blog</button>
+                <button onClick={() => navigate('/idcard')}>ID Card Generation</button>
             </div>
             <div className={styles.content}>
                 {renderSection()}
