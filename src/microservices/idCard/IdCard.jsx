@@ -3,7 +3,7 @@ import { useSelector } from 'react-redux';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   CheckCircle2, Clock3, Download, FileSpreadsheet, History,
-  LayoutTemplate, LogOut, Palette, Save, ShieldAlert, Trash2,
+  LayoutTemplate, Loader2, LogOut, Palette, Save, ShieldAlert, Trash2,
   Upload, Users, Zap,
 } from 'lucide-react';
 import html2canvas from 'html2canvas';
@@ -153,10 +153,19 @@ export default function IdCard() {
   const [detailBatch, setDetailBatch] = useState(null);
   const [detailStudents, setDetailStudents] = useState([]);
   const [detailIndex, setDetailIndex] = useState(0);
-  const [detailLoading, setDetailLoading] = useState(false);
+  const [loadingBatchId, setLoadingBatchId] = useState(null);
+  const [savingTemplate, setSavingTemplate] = useState(false);
+  const [deletingTemplateId, setDeletingTemplateId] = useState(null);
+  const [parsingExcel, setParsingExcel] = useState(false);
+  const [uploadingBatch, setUploadingBatch] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [regeneratingBatchId, setRegeneratingBatchId] = useState(null);
+  const [deletingBatchId, setDeletingBatchId] = useState(null);
+  const [exportState, setExportState] = useState(null);
   const [forceRegenerating, setForceRegenerating] = useState(null);
   // track if we've already auto-redirected for the current batch
   const autoRedirectedRef = useRef(false);
+  const isExporting = Boolean(exportState);
 
 
   const hasToken = hasUserAccessToken();
@@ -192,11 +201,18 @@ export default function IdCard() {
   }, [user, canGenerate]);
 
   /* ── Load generation history ────────────────────────────────── */
-  const loadGenerationHistory = () =>
-    makeUserAuthenticatedRequest(SummaryApi.IdcardBatchHistory.url, { method: 'GET' })
-      .then(r => r.json())
-      .then(result => { if (result.success) setGenerationHistory(result.batches); })
-      .catch(() => toast.warning('Unable to load generation history.'));
+  const loadGenerationHistory = async () => {
+    setHistoryLoading(true);
+    try {
+      const r = await makeUserAuthenticatedRequest(SummaryApi.IdcardBatchHistory.url, { method: 'GET' });
+      const result = await r.json();
+      if (result.success) setGenerationHistory(result.batches);
+    } catch {
+      toast.warning('Unable to load generation history.');
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
 
   useEffect(() => {
     if (!user || !canGenerate) return undefined;
@@ -254,6 +270,8 @@ export default function IdCard() {
   const updateTemplate = (key, value) => setTemplate(cur => ({ ...cur, [key]: value }));
 
   const saveTemplate = async () => {
+    if (savingTemplate) return;
+    setSavingTemplate(true);
     try {
       const res = await makeUserAuthenticatedRequest(SummaryApi.IdcardTemplateCreate.url, { method: 'POST', body: JSON.stringify({ ...template }) });
       const result = await res.json();
@@ -263,10 +281,12 @@ export default function IdCard() {
       setSelectedTemplateId(result.template._id);
       toast.success('Template saved to the server.');
     } catch (err) { toast.error(err.message || 'Unable to save template.'); }
+    finally { setSavingTemplate(false); }
   };
 
   const deleteTemplate = async templateId => {
-    if (!templateId || !window.confirm('Delete this saved template?')) return;
+    if (!templateId || deletingTemplateId || !window.confirm('Delete this saved template?')) return;
+    setDeletingTemplateId(templateId);
     try {
       const res = await makeUserAuthenticatedRequest(`${SummaryApi.IdcardTemplateDelete.url}/${templateId}`, { method: 'DELETE' });
       const result = await res.json();
@@ -276,34 +296,48 @@ export default function IdCard() {
       if (selectedTemplateId === templateId) setSelectedTemplateId('');
       toast.success('Template deleted.');
     } catch (err) { toast.error(err.message || 'Unable to delete template.'); }
+    finally { setDeletingTemplateId(null); }
   };
 
   const handleUpload = event => {
     const file = event.target.files?.[0];
-    if (!file) return;
+    if (!file || parsingExcel) return;
     setFileName(file.name);
+    setParsingExcel(true);
     const reader = new FileReader();
     reader.onload = ({ target }) => {
-      const wb = XLSX.read(target.result, { type: 'array' });
-      const parsed = parseWorksheetStudents(wb.Sheets[wb.SheetNames[0]]);
-      if (parsed.length) {
-        setStudents(parsed);
-        setSelectedStudent(0);
-        toast.info(`${parsed.length} student records loaded for preview.`);
-      } else {
-        toast.warning('No student rows found. Check the spreadsheet headers.');
+      try {
+        const wb = XLSX.read(target.result, { type: 'array' });
+        const parsed = parseWorksheetStudents(wb.Sheets[wb.SheetNames[0]]);
+        if (parsed.length) {
+          setStudents(parsed);
+          setSelectedStudent(0);
+          toast.info(`${parsed.length} student records loaded for preview.`);
+        } else {
+          toast.warning('No student rows found. Check the spreadsheet headers.');
+        }
+      } catch {
+        toast.error('Unable to read spreadsheet file.');
+      } finally {
+        setParsingExcel(false);
       }
+    };
+    reader.onerror = () => {
+      setParsingExcel(false);
+      toast.error('Unable to read spreadsheet file.');
     };
     reader.readAsArrayBuffer(file);
   };
 
   const uploadToServer = async () => {
+    if (uploadingBatch || parsingExcel) return;
     const file = fileRef.current?.files?.[0];
     if (!file) return toast.warning('Choose an Excel file first.');
     if (!selectedTemplateId) return toast.warning('Save or select a server template first.');
     const body = new FormData();
     body.append('file', file);
     body.append('templateId', selectedTemplateId);
+    setUploadingBatch(true);
     try {
       const res = await makeUserAuthenticatedRequest(SummaryApi.IdcardUpload.url, { method: 'POST', body });
       const result = await res.json();
@@ -315,6 +349,7 @@ export default function IdCard() {
       toast.info(`Generation queued for ${result.total} records.`);
       setActiveTab('data'); // keep on data tab to watch progress
     } catch (err) { toast.error(err.message || 'Unable to queue generation.'); }
+    finally { setUploadingBatch(false); }
   };
 
   const downloadExcelTemplate = () => {
@@ -338,9 +373,11 @@ export default function IdCard() {
   };
 
   const openBatchDetail = async item => {
-    setDetailLoading(true);
+    const batchId = item._id || item.batchId;
+    if (!batchId || loadingBatchId) return;
+    setLoadingBatchId(batchId);
     try {
-      const res = await makeUserAuthenticatedRequest(`${SummaryApi.IdcardBatchDetail.url}/${item._id || item.batchId}/detail`, { method: 'GET' });
+      const res = await makeUserAuthenticatedRequest(`${SummaryApi.IdcardBatchDetail.url}/${batchId}/detail`, { method: 'GET' });
       const result = await res.json();
       if (!result.success) throw new Error(result.message);
       const withProxy = (result.students || []).map(s => ({ ...s, photo: normaliseImageUrl(s.photo) }));
@@ -349,7 +386,7 @@ export default function IdCard() {
       setDetailIndex(0);
       setActiveTab('batch-detail');
     } catch (err) { toast.error(err.message || 'Unable to load generation details.'); }
-    finally { setDetailLoading(false); }
+    finally { setLoadingBatchId(null); }
   };
 
   const captureCardCanvas = async () => {
@@ -360,31 +397,88 @@ export default function IdCard() {
     return html2canvas(cardRef.current, { scale: 2, useCORS: true, allowTaint: false, backgroundColor: '#fff', imageTimeout: 15000 });
   };
   const captureCardImage = async () => { const c = await captureCardCanvas(); return new Promise(r => c.toBlob(r, 'image/png')); };
-  const downloadCardImage = async () => { try { const blob = await captureCardImage(); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `${detailStudent.name || 'student'}-${detailStudent.penNo || detailIndex + 1}.png`; a.click(); URL.revokeObjectURL(url); } catch (err) { toast.error(err.message); } };
-  const downloadCardPdf = async () => { try { const c = await captureCardCanvas(); const pdf = new jsPDF({ orientation: 'portrait', unit: 'px', format: [c.width, c.height] }); pdf.addImage(c.toDataURL('image/png'), 'PNG', 0, 0, c.width, c.height); pdf.save(`${detailStudent.name || 'student'}-${detailStudent.penNo || detailIndex + 1}.pdf`); } catch (err) { toast.error(err.message); } };
+  const downloadCardImage = async (targetStudent = detailStudent, targetIndex = detailIndex) => {
+    if (isExporting) return;
+    setExportState({ type: 'card-image', current: 1, total: 1 });
+    try {
+      if (targetIndex !== detailIndex) {
+        setDetailIndex(targetIndex);
+        await new Promise(r => setTimeout(r, 200));
+      }
+      const blob = await captureCardImage();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${targetStudent.name || 'student'}-${targetStudent.penNo || targetIndex + 1}.png`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) { toast.error(err.message); }
+    finally { setExportState(null); }
+  };
+  const downloadCardPdf = async () => {
+    if (isExporting) return;
+    setExportState({ type: 'card-pdf', current: 1, total: 1 });
+    try {
+      const c = await captureCardCanvas();
+      const pdf = new jsPDF({ orientation: 'portrait', unit: 'px', format: [c.width, c.height] });
+      pdf.addImage(c.toDataURL('image/png'), 'PNG', 0, 0, c.width, c.height);
+      pdf.save(`${detailStudent.name || 'student'}-${detailStudent.penNo || detailIndex + 1}.pdf`);
+    } catch (err) { toast.error(err.message); }
+    finally { setExportState(null); }
+  };
   const downloadAllImages = async () => {
-    if (!detailStudents.length) return;
+    if (!detailStudents.length || isExporting) return;
+    const orig = detailIndex;
+    setExportState({ type: 'zip', current: 0, total: detailStudents.length });
     try {
       const zip = new JSZip();
-      const orig = detailIndex;
-      for (let i = 0; i < detailStudents.length; i++) { setDetailIndex(i); await new Promise(r => setTimeout(r, 180)); const blob = await captureCardImage(); zip.file(`${String(i + 1).padStart(3, '0')}-${detailStudents[i].name || 'student'}-${detailStudents[i].penNo || i + 1}.png`, blob); }
-      setDetailIndex(orig);
+      for (let i = 0; i < detailStudents.length; i++) {
+        setDetailIndex(i);
+        setExportState({ type: 'zip', current: i + 1, total: detailStudents.length });
+        await new Promise(r => setTimeout(r, 180));
+        const blob = await captureCardImage();
+        zip.file(`${String(i + 1).padStart(3, '0')}-${detailStudents[i].name || 'student'}-${detailStudents[i].penNo || i + 1}.png`, blob);
+      }
       const archive = await zip.generateAsync({ type: 'blob' });
-      const url = URL.createObjectURL(archive); const a = document.createElement('a'); a.href = url; a.download = `${detailBatch?.template?.name || 'id-card-batch'}-images.zip`; a.click(); URL.revokeObjectURL(url);
+      const url = URL.createObjectURL(archive);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${detailBatch?.template?.name || 'id-card-batch'}-images.zip`;
+      a.click();
+      URL.revokeObjectURL(url);
       toast.success(`${detailStudents.length} card images downloaded as ZIP.`);
     } catch (err) { toast.error(err.message || 'Unable to create image ZIP.'); }
+    finally {
+      setDetailIndex(orig);
+      setExportState(null);
+    }
   };
   const downloadAllAsPdf = async () => {
-    if (!detailStudents.length) return;
+    if (!detailStudents.length || isExporting) return;
+    const orig = detailIndex;
+    setExportState({ type: 'pdf', current: 0, total: detailStudents.length });
     try {
-      const orig = detailIndex; let pdf = null;
-      for (let i = 0; i < detailStudents.length; i++) { setDetailIndex(i); await new Promise(r => setTimeout(r, 180)); const c = await captureCardCanvas(); if (!pdf) { pdf = new jsPDF({ orientation: 'portrait', unit: 'px', format: [c.width / 2, c.height / 2] }); } else { pdf.addPage([c.width / 2, c.height / 2], 'portrait'); } pdf.addImage(c.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, c.width / 2, c.height / 2); }
-      setDetailIndex(orig);
+      let pdf = null;
+      for (let i = 0; i < detailStudents.length; i++) {
+        setDetailIndex(i);
+        setExportState({ type: 'pdf', current: i + 1, total: detailStudents.length });
+        await new Promise(r => setTimeout(r, 180));
+        const c = await captureCardCanvas();
+        if (!pdf) { pdf = new jsPDF({ orientation: 'portrait', unit: 'px', format: [c.width / 2, c.height / 2] }); }
+        else { pdf.addPage([c.width / 2, c.height / 2], 'portrait'); }
+        pdf.addImage(c.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, c.width / 2, c.height / 2);
+      }
       if (pdf) pdf.save(`${detailBatch?.template?.name || 'id-card-batch'}-all-cards.pdf`);
       toast.success(`${detailStudents.length} cards downloaded as PDF.`);
     } catch (err) { toast.error(err.message || 'Unable to create PDF.'); }
+    finally {
+      setDetailIndex(orig);
+      setExportState(null);
+    }
   };
   const regenerateBatch = async item => {
+    if (!item?._id || regeneratingBatchId || deletingBatchId) return;
+    setRegeneratingBatchId(item._id);
     try {
       const res = await makeUserAuthenticatedRequest(`${SummaryApi.IdcardBatchRegenerate.url}/${item._id}/regenerate`, { method: 'POST' });
       const result = await res.json();
@@ -394,10 +488,12 @@ export default function IdCard() {
       setGenerationHistory(cur => [next, ...cur.filter(h => h._id !== item._id)]);
       toast.info('PDF regeneration queued.');
     } catch (err) { toast.error(err.message || 'Unable to regenerate PDF.'); }
+    finally { setRegeneratingBatchId(null); }
   };
   const deleteBatch = async item => {
     const batchId = item?._id || item?.batchId;
-    if (!batchId || !window.confirm('Delete this batch and all student ID records attached to it?')) return;
+    if (!batchId || deletingBatchId || regeneratingBatchId || !window.confirm('Delete this batch and all student ID records attached to it?')) return;
+    setDeletingBatchId(batchId);
     try {
       const res = await makeUserAuthenticatedRequest(`${SummaryApi.IdcardBatchDelete.url}/${batchId}`, { method: 'DELETE' });
       const result = await res.json();
@@ -411,6 +507,7 @@ export default function IdCard() {
       }
       toast.success(`Batch deleted along with ${result.deletedStudents ?? 0} student records.`);
     } catch (err) { toast.error(err.message || 'Unable to delete batch.'); }
+    finally { setDeletingBatchId(null); }
   };
   const formatBatchDate = v => v ? new Date(v).toLocaleString() : 'Unknown date';
 
@@ -458,6 +555,7 @@ export default function IdCard() {
               <button
                 key={item.id}
                 className={`sidebar-nav-item ${activeTab === item.id ? 'active' : ''}`}
+                disabled={isExporting}
                 onClick={() => setActiveTab(item.id)}
               >
                 <span className="sni-icon">{item.icon}</span>
@@ -476,8 +574,9 @@ export default function IdCard() {
           <div className="sidebar-divider" />
 
           <div className="sidebar-save-btn-wrap">
-            <button className="sidebar-save-btn" onClick={saveTemplate}>
-              <Save size={15} /> Save format
+            <button className="sidebar-save-btn" disabled={savingTemplate} onClick={saveTemplate}>
+              {savingTemplate ? <Loader2 size={15} className="idcard-spin" /> : <Save size={15} />}
+              {savingTemplate ? 'Saving…' : 'Save format'}
             </button>
           </div>
 
@@ -495,7 +594,10 @@ export default function IdCard() {
               <h2>Build your next batch</h2>
             </div>
             <div className="workspace-actions">
-              <button className="button primary" onClick={saveTemplate}><Save size={16} /> Save format</button>
+              <button className="button primary" disabled={savingTemplate} onClick={saveTemplate}>
+                {savingTemplate ? <Loader2 size={16} className="idcard-spin" /> : <Save size={16} />}
+                {savingTemplate ? 'Saving…' : 'Save format'}
+              </button>
             </div>
           </div>
 
@@ -505,6 +607,7 @@ export default function IdCard() {
               <button
                 key={item.id}
                 className={activeTab === item.id ? 'active' : ''}
+                disabled={isExporting}
                 onClick={() => setActiveTab(item.id)}
               >
                 {item.icon} {item.label}
@@ -558,12 +661,12 @@ export default function IdCard() {
           {/* ─ Data tab ─ */}
           {activeTab === 'data' && (
             <div className="data-panel">
-              <div className="upload-zone" onClick={() => fileRef.current?.click()}>
+              <div className="upload-zone" onClick={() => !parsingExcel && !uploadingBatch && fileRef.current?.click()}>
                 <Upload size={26} />
                 <h3>Upload student workbook</h3>
                 <p>Drop an <code>.xlsx</code>, <code>.xls</code>, or <code>.csv</code> file here, or browse your device.</p>
-                <span className="file-name">{fileName}</span>
-                <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" onChange={handleUpload} />
+                <span className="file-name">{parsingExcel ? 'Reading spreadsheet…' : fileName}</span>
+                <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" disabled={parsingExcel || uploadingBatch} onChange={handleUpload} />
               </div>
               <div className="data-guidance">
                 <Users size={18} />
@@ -573,8 +676,11 @@ export default function IdCard() {
                 </div>
               </div>
               <div className="data-actions">
-                <button className="button secondary" onClick={downloadExcelTemplate}><FileSpreadsheet size={16} /> Download Excel format</button>
-                <button className="button primary queue-button" onClick={uploadToServer}><Upload size={16} /> Generate on server</button>
+                <button className="button secondary" disabled={parsingExcel} onClick={downloadExcelTemplate}><FileSpreadsheet size={16} /> Download Excel format</button>
+                <button className="button primary queue-button" disabled={uploadingBatch || parsingExcel} onClick={uploadToServer}>
+                  {uploadingBatch ? <Loader2 size={16} className="idcard-spin" /> : <Upload size={16} />}
+                  {uploadingBatch ? 'Uploading…' : 'Generate on server'}
+                </button>
               </div>
 
               {/* ─ Progress card ─ */}
@@ -591,7 +697,16 @@ export default function IdCard() {
                     <LayoutTemplate size={20} />
                     <span><b>{item.name}</b><small>{item.section} {item.session}{item.templateClassName ? ` (${item.templateClassName})` : ''}</small></span>
                   </button>
-                  {item._id && <button className="saved-template-delete" title="Delete template" onClick={() => deleteTemplate(item._id)}><Trash2 size={16} /></button>}
+                  {item._id && (
+                    <button
+                      className="saved-template-delete"
+                      title="Delete template"
+                      disabled={Boolean(deletingTemplateId)}
+                      onClick={() => deleteTemplate(item._id)}
+                    >
+                      {deletingTemplateId === item._id ? <Loader2 size={16} className="idcard-spin" /> : <Trash2 size={16} />}
+                    </button>
+                  )}
                 </div>
               )) : (
                 <div className="empty-state">
@@ -612,38 +727,56 @@ export default function IdCard() {
                   <h3>Generation history</h3>
                   <p>Open a completed batch to preview and download exact card images.</p>
                 </div>
-                <button className="button secondary" onClick={loadGenerationHistory}><Clock3 size={16} /> Refresh</button>
+                <button className="button secondary" disabled={historyLoading} onClick={loadGenerationHistory}>
+                  {historyLoading ? <Loader2 size={16} className="idcard-spin" /> : <Clock3 size={16} />}
+                  {historyLoading ? 'Refreshing…' : 'Refresh'}
+                </button>
               </div>
               {generationHistory.length ? (
                 <div className="history-list">
-                  {generationHistory.map(item => (
-                    <div className="history-item" key={item._id}>
-                      <div className="history-item-main">
-                        <div className={`status-dot ${item.status}`} />
-                        <div>
-                          <b>{item.template?.name || 'Deleted template'}</b>
-                          <small>{formatBatchDate(item.createdAt)} · {item.generated || 0} / {item.total || 0} cards{item.owner?.name ? ` · by ${item.owner.name}` : ''}</small>
+                  {generationHistory.map(item => {
+                    const isRowBusy = regeneratingBatchId === item._id || deletingBatchId === item._id;
+                    const isGenerating = ['queued', 'processing'].includes(item.status);
+                    return (
+                      <div className="history-item" key={item._id}>
+                        <div className="history-item-main">
+                          <div className={`status-dot ${item.status}`} />
+                          <div>
+                            <b>{item.template?.name || 'Deleted template'}</b>
+                            <small>{formatBatchDate(item.createdAt)} · {item.generated || 0} / {item.total || 0} cards{item.owner?.name ? ` · by ${item.owner.name}` : ''}</small>
+                          </div>
+                        </div>
+                        <div className="history-item-actions">
+                          <span className={`history-status ${item.status}`}>{item.status}</span>
+                          <button
+                            className="button secondary"
+                            disabled={Boolean(loadingBatchId) || isRowBusy || (item.status !== 'completed' && (item.generated < item.total || item.total === 0))}
+                            onClick={() => openBatchDetail(item)}
+                          >
+                            {loadingBatchId === item._id && <Loader2 size={15} className="idcard-spin" />}
+                            {loadingBatchId === item._id ? 'Loading…' : 'View'}
+                          </button>
+                          <button
+                            className="button secondary"
+                            disabled={Boolean(regeneratingBatchId) || isRowBusy || isGenerating}
+                            onClick={() => regenerateBatch(item)}
+                          >
+                            {regeneratingBatchId === item._id ? <Loader2 size={15} className="idcard-spin" /> : <Clock3 size={15} />}
+                            {regeneratingBatchId === item._id ? 'Regenerating…' : 'Regenerate'}
+                          </button>
+                          <button
+                            className="button danger"
+                            disabled={Boolean(deletingBatchId) || isRowBusy || isGenerating}
+                            title="Delete batch and all attached students"
+                            onClick={() => deleteBatch(item)}
+                          >
+                            {deletingBatchId === item._id ? <Loader2 size={15} className="idcard-spin" /> : <Trash2 size={15} />}
+                            {deletingBatchId === item._id ? 'Deleting…' : 'Delete'}
+                          </button>
                         </div>
                       </div>
-                      <div className="history-item-actions">
-                        <span className={`history-status ${item.status}`}>{item.status}</span>
-                        <button className="button secondary" disabled={item.status !== 'completed' && (item.generated < item.total || item.total === 0)} onClick={() => openBatchDetail(item)}>
-                          {detailLoading ? 'Loading…' : 'View'}
-                        </button>
-                        <button className="button secondary" onClick={() => regenerateBatch(item)}>
-                          <Clock3 size={15} /> Regenerate
-                        </button>
-                        <button
-                          className="button danger"
-                          disabled={['queued', 'processing'].includes(item.status)}
-                          title="Delete batch and all attached students"
-                          onClick={() => deleteBatch(item)}
-                        >
-                          <Trash2 size={15} /> Delete
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="empty-state">
@@ -659,15 +792,25 @@ export default function IdCard() {
           {activeTab === 'batch-detail' && (
             <div className="batch-detail-panel">
               <div className="detail-toolbar">
-                <button className="button secondary" onClick={() => setActiveTab('history')}><Clock3 size={16} /> Back to history</button>
+                <button className="button secondary" disabled={isExporting} onClick={() => setActiveTab('history')}><Clock3 size={16} /> Back to history</button>
                 <div>
                   <span className="eyebrow">CARD IMAGES / ON DEMAND</span>
                   <h3>{detailBatch?.template?.name || 'Generated batch'}</h3>
-                  <p>{detailStudents.length} images are generated in your browser only and are never saved.</p>
+                  <p>
+                    {isExporting
+                      ? `Processing card ${exportState.current} of ${exportState.total}… Please wait.`
+                      : `${detailStudents.length} images are generated in your browser only and are never saved.`}
+                  </p>
                 </div>
                 <div className="detail-toolbar-downloads">
-                  <button className="button export" onClick={downloadAllImages}><Download size={16} /> Download all as ZIP</button>
-                  <button className="button primary" onClick={downloadAllAsPdf}><Download size={16} /> Download all as PDF</button>
+                  <button className="button export" disabled={isExporting || !detailStudents.length} onClick={downloadAllImages}>
+                    {exportState?.type === 'zip' ? <Loader2 size={16} className="idcard-spin" /> : <Download size={16} />}
+                    {exportState?.type === 'zip' ? `Generating ZIP (${exportState.current}/${exportState.total})…` : 'Download all as ZIP'}
+                  </button>
+                  <button className="button primary" disabled={isExporting || !detailStudents.length} onClick={downloadAllAsPdf}>
+                    {exportState?.type === 'pdf' ? <Loader2 size={16} className="idcard-spin" /> : <Download size={16} />}
+                    {exportState?.type === 'pdf' ? `Generating PDF (${exportState.current}/${exportState.total})…` : 'Download all as PDF'}
+                  </button>
                 </div>
               </div>
               <div className="detail-layout">
@@ -676,11 +819,18 @@ export default function IdCard() {
                     <button
                       className={index === detailIndex ? 'student-list-item active' : 'student-list-item'}
                       key={student._id || index}
+                      disabled={isExporting}
                       onClick={() => setDetailIndex(index)}
                     >
                       <span>{student.name || 'Unnamed student'}</span>
                       <small>{student.penNo || 'No PEN number'}</small>
-                      <Download size={15} onClick={e => { e.stopPropagation(); setDetailIndex(index); setTimeout(downloadCardImage, 200); }} />
+                      <Download
+                        size={15}
+                        onClick={e => {
+                          e.stopPropagation();
+                          if (!isExporting) downloadCardImage(student, index);
+                        }}
+                      />
                     </button>
                   ))}
                 </div>
@@ -691,8 +841,14 @@ export default function IdCard() {
                       <small>{detailStudent.penNo || 'No PEN number'}</small>
                     </div>
                     <div className="detail-download-actions">
-                      <button className="button secondary" onClick={downloadCardPdf}><Download size={16} /> Download PDF</button>
-                      <button className="button export" onClick={downloadCardImage}><Download size={16} /> Download image</button>
+                      <button className="button secondary" disabled={isExporting} onClick={downloadCardPdf}>
+                        {exportState?.type === 'card-pdf' ? <Loader2 size={16} className="idcard-spin" /> : <Download size={16} />}
+                        {exportState?.type === 'card-pdf' ? 'Generating PDF…' : 'Download PDF'}
+                      </button>
+                      <button className="button export" disabled={isExporting} onClick={() => downloadCardImage()}>
+                        {exportState?.type === 'card-image' ? <Loader2 size={16} className="idcard-spin" /> : <Download size={16} />}
+                        {exportState?.type === 'card-image' ? 'Downloading…' : 'Download image'}
+                      </button>
                     </div>
                   </div>
                   <div className="detail-preview-card">

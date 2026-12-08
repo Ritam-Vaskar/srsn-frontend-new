@@ -1720,8 +1720,23 @@
 	min-height: 32px;
 }
 
+.button:disabled,
+.sidebar-save-btn:disabled,
+.sidebar-nav-item:disabled,
+.workspace-tabs button:disabled,
+.saved-template-delete:disabled,
+.student-list-item:disabled,
 .history-item .button:disabled,
 .preview-tools .button:disabled {
-	opacity: .45;
+	opacity: .5;
 	cursor: not-allowed;
+}
+
+@keyframes idcard-spin {
+	from { transform: rotate(0deg); }
+	to { transform: rotate(360deg); }
+}
+
+.idcard-spin {
+	animation: idcard-spin 0.9s linear infinite;
 }
