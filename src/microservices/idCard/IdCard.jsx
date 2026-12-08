@@ -18,12 +18,12 @@ import { hasUserAccessToken, makeUserAuthenticatedRequest } from '../../helper/t
 import SummaryApi from '../../common';
 import { toast } from '../../components/Core/Toast.jsx';
 import { normaliseImageUrl } from './imageUrl';
+import { parseWorksheetStudents } from './excelParser';
 import './IdCard.css';
 
 /* ─── Constants ──────────────────────────────────────────────── */
 const SAMPLE_STUDENTS = [{ name: 'Aarav Sen', className: '', penNo: 'SRSN-24001', rollNo: '01', fatherName: 'Anirban Sen', motherName: 'Moumita Sen', dob: '12 / 08 / 2014', contact: '+91 98765 43210', address: 'Ramakrishna Pally, Bankura', photo: '' }];
 const DEFAULT_TEMPLATE = { session: '2027', schoolName: 'Sri Ramakrishna Siksha Niketan', section: 'Primary School', templateClassName: '', classPrefix: 'CLASS -', footerLabel: 'INSTRUCTIONS', footerText: 'Please carry this card whenever you visit the School.', headLabel: 'Head Master', primaryColor: '#0a5c4b', secondaryColor: '#47a183', footerColor: '#0a5c4b', accentColor: '#f26b21' };
-const FIELD_ALIASES = { 'student name': 'name', student: 'name', class: 'className', 'class name': 'className', pen: 'penNo', 'pen no': 'penNo', roll: 'rollNo', 'roll no': 'rollNo', father: 'fatherName', 'father name': 'fatherName', mother: 'motherName', 'mother name': 'motherName', dob: 'dob', 'date of birth': 'dob', contact: 'contact', phone: 'contact', address: 'address', photo: 'photo', 'photo url': 'photo', image: 'photo', 'image url': 'photo', 'id card image': 'photo' };
 
 /* ─── Barcode (Code 128) ─────────────────────────────────────── */
 const C128 = '11011001100,11001101100,11001100110,10010011000,10010001100,10001001100,10011001000,10011000100,10001100100,11001001000,11001000100,11000100100,10110011100,10011011100,10011001110,10111001100,10011101100,10011100110,11001110010,11001011100,11001001110,11011100100,11001110100,11101101110,11101001100,11100101100,11100100110,11101100100,11100110100,11100110010,11011011000,11011000110,11000110110,10100011000,10001011000,10001000110,10110001000,10001101000,10001100010,11010001000,11000101000,11000100010,10110111000,10110001110,10001101110,10111011000,10111000110,10001110110,11101110110,11010001110,11000101110,11011101000,11011100010,11011101110,11101011000,11101000110,11100010110,11101101000,11101100010,11100011010,11101111010,11001000010,11110001010,10100110000,10100001100,10010110000,10010000110,10000101100,10000100110,10110010000,10110000100,10011010000,10011000010,10000110100,10000110010,11000010010,11001010000,11110111010,11000010100,10001111010,10100111100,10010111100,10010011110,10111100100,10011110100,10011110010,11110100100,11110010100,11110010010,11011011110,11011110110,11110110110,10101111000,10100011110,10001011110,10111101000,10111100010,11110101000,11110100010,10111011110,10111101110,11101011110,11110101110,11010000100,11010010000,11010011100'.split(',');
@@ -61,15 +61,6 @@ function QrCode({ value, size = 88 }) {
     return () => { active = false; };
   }, [value, size]);
   return dataUrl ? <img src={dataUrl} alt="Scan to verify" style={{ width: '100%', height: '100%', display: 'block' }} /> : null;
-}
-
-function normaliseStudents(rows) {
-  return rows.map(row => Object.entries(row).reduce((student, [key, value]) => {
-    const normalKey = String(key).trim().toLowerCase().replace(/[_-]+/g, ' ');
-    const field = FIELD_ALIASES[normalKey] || key;
-    student[field] = field === 'photo' ? normaliseImageUrl(value) : value == null ? '' : String(value);
-    return student;
-  }, {})).filter(student => Object.values(student).some(Boolean));
 }
 
 /* ─── ID Card Preview ────────────────────────────────────────── */
@@ -294,8 +285,7 @@ export default function IdCard() {
     const reader = new FileReader();
     reader.onload = ({ target }) => {
       const wb = XLSX.read(target.result, { type: 'array' });
-      const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
-      const parsed = normaliseStudents(rows);
+      const parsed = parseWorksheetStudents(wb.Sheets[wb.SheetNames[0]]);
       if (parsed.length) {
         setStudents(parsed);
         setSelectedStudent(0);
@@ -404,6 +394,23 @@ export default function IdCard() {
       setGenerationHistory(cur => [next, ...cur.filter(h => h._id !== item._id)]);
       toast.info('PDF regeneration queued.');
     } catch (err) { toast.error(err.message || 'Unable to regenerate PDF.'); }
+  };
+  const deleteBatch = async item => {
+    const batchId = item?._id || item?.batchId;
+    if (!batchId || !window.confirm('Delete this batch and all student ID records attached to it?')) return;
+    try {
+      const res = await makeUserAuthenticatedRequest(`${SummaryApi.IdcardBatchDelete.url}/${batchId}`, { method: 'DELETE' });
+      const result = await res.json();
+      if (!result.success) throw new Error(result.message);
+      setGenerationHistory(cur => cur.filter(h => h._id !== batchId));
+      if (batch?.batchId === batchId || batch?._id === batchId) setBatch(null);
+      if (detailBatch?.batch?._id === batchId) {
+        setDetailBatch(null);
+        setDetailStudents([]);
+        if (activeTab === 'batch-detail') setActiveTab('history');
+      }
+      toast.success(`Batch deleted along with ${result.deletedStudents ?? 0} student records.`);
+    } catch (err) { toast.error(err.message || 'Unable to delete batch.'); }
   };
   const formatBatchDate = v => v ? new Date(v).toLocaleString() : 'Unknown date';
 
@@ -615,7 +622,7 @@ export default function IdCard() {
                         <div className={`status-dot ${item.status}`} />
                         <div>
                           <b>{item.template?.name || 'Deleted template'}</b>
-                          <small>{formatBatchDate(item.createdAt)} · {item.generated || 0} / {item.total || 0} cards</small>
+                          <small>{formatBatchDate(item.createdAt)} · {item.generated || 0} / {item.total || 0} cards{item.owner?.name ? ` · by ${item.owner.name}` : ''}</small>
                         </div>
                       </div>
                       <div className="history-item-actions">
@@ -625,6 +632,14 @@ export default function IdCard() {
                         </button>
                         <button className="button secondary" onClick={() => regenerateBatch(item)}>
                           <Clock3 size={15} /> Regenerate
+                        </button>
+                        <button
+                          className="button danger"
+                          disabled={['queued', 'processing'].includes(item.status)}
+                          title="Delete batch and all attached students"
+                          onClick={() => deleteBatch(item)}
+                        >
+                          <Trash2 size={15} /> Delete
                         </button>
                       </div>
                     </div>

@@ -17,6 +17,7 @@ const SummaryApi={
     IdcardBatchDetail:{ url:apiBase+"/idcard/batches", method:"GET" },
     IdcardBatchHistory:{ url:apiBase+"/idcard/batches", method:"GET" },
     IdcardBatchRegenerate:{ url:apiBase+"/idcard/batches", method:"POST" },
+    IdcardBatchDelete:{ url:apiBase+"/idcard/batches", method:"DELETE" },
     IdcardVerify:{ url:apiBase+"/idcard/verify", method:"GET" },
     IdcardImageProxy:{ url:apiBase+"/idcard/image-proxy", method:"GET" },
     //fcm token
